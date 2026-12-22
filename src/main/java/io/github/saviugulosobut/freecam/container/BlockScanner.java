@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /** Procura os blocos escolhidos aos poucos, com orçamento por tick para não travar o jogo. */
 final class BlockScanner {
@@ -70,17 +71,25 @@ final class BlockScanner {
             long key = queue.poll();
             LevelChunk chunk = chunks.get(key);
             if (chunk != null && chunk.getLevel() == level) {
-                sections += scan(level, chunk, config);
+                sections += scan(level, chunk, config, eye.y);
             }
         }
     }
 
     /** Retorna quantas seções precisaram ser percorridas bloco a bloco. */
-    private int scan(Level level, LevelChunk chunk, FreecamConfig config) {
+    private int scan(Level level, LevelChunk chunk, FreecamConfig config, double eyeY) {
         List<ContainerEntry> found = new ArrayList<>();
         LevelChunkSection[] sections = chunk.getSections();
+        // Da altura da câmera para fora, para o limite por chunk não esconder o que está perto.
+        int[] order = IntStream.range(0, sections.length)
+                .boxed()
+                .sorted(Comparator.comparingDouble(s -> Math.abs(
+                        SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(s)) + 8 - eyeY)))
+                .mapToInt(Integer::intValue)
+                .toArray();
         int scanned = 0;
-        for (int index = 0; index < sections.length && found.size() < MAX_PER_CHUNK; index++) {
+        for (int n = 0; n < order.length && found.size() < MAX_PER_CHUNK; n++) {
+            int index = order[n];
             LevelChunkSection section = sections[index];
             // A paleta descarta rapidamente seções sem nenhum dos blocos escolhidos.
             if (section.hasOnlyAir() || !section.maybeHas(state -> targets.contains(state.getBlock()))) {
