@@ -1,6 +1,7 @@
 package io.github.saviugulosobut.freecam;
 
 import io.github.saviugulosobut.freecam.config.FreecamConfig;
+import io.github.saviugulosobut.freecam.container.BaseFinder;
 import io.github.saviugulosobut.freecam.container.ContainerCache;
 import io.github.saviugulosobut.freecam.freecam.FreecamController;
 import io.github.saviugulosobut.freecam.gui.ConfigScreen;
@@ -26,6 +27,7 @@ public final class FreecamClient implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("freecampro");
     private static final FreecamController FREECAM = new FreecamController();
     private static final ContainerCache CONTAINERS = new ContainerCache();
+    private static final BaseFinder BASES = new BaseFinder();
     private static FreecamConfig config = new FreecamConfig();
     private static KeybindManager keys;
 
@@ -96,6 +98,7 @@ public final class FreecamClient implements ClientModInitializer {
             client.setScreen(new ConfigScreen(client.screen));
         }
         CONTAINERS.tick(client);
+        BASES.tick(client);
     }
 
     private void renderHud(GuiGraphics graphics) {
