@@ -108,6 +108,7 @@ public final class FreecamClient implements ClientModInitializer {
         }
         ContainerEspRenderer.renderLabels(graphics, CONTAINERS.entries());
         RadarRenderer.render(graphics, CONTAINERS.entries());
+        BASES.render(client, graphics);
         if (FREECAM.isActive() && config.showHud) {
             String mode = FREECAM.isControllingPlayer() ? "personagem" : "câmera";
             graphics.drawString(client.font,
