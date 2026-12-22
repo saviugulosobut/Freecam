@@ -8,12 +8,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /** Configurações persistidas em JSON. Os índices dos vetores seguem a ordem de ContainerType. */
 public final class FreecamConfig {
     public static final int[] DEFAULT_COLORS = {
-            0xFFAA00, 0xFFFF55, 0xFF5555, 0xAA55FF, 0xFF55FF, 0x55FF55, 0x55FFFF
+            0xFFAA00, 0xFFFF55, 0xFF5555, 0xAA55FF, 0xFF55FF, 0x55FF55, 0x55FFFF, 0xFFFFFF
     };
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -32,6 +34,8 @@ public final class FreecamConfig {
     // ESP
     public boolean espEnabled = false;
     public boolean[] espCategories = allTrue();
+    /** IDs dos blocos escolhidos pelo jogador, ex.: "minecraft:diamond_ore". */
+    public List<String> customBlocks = new ArrayList<>();
     public boolean throughWalls = true;
     public int espMaxDistance = 96;
     public int scanInterval = 10;
@@ -81,8 +85,15 @@ public final class FreecamConfig {
         textScale = (float) clamp(textScale, 0.5, 2, 1);
         espCategories = fit(espCategories);
         radarCategories = fit(radarCategories);
+        if (customBlocks == null) {
+            customBlocks = new ArrayList<>();
+        }
         if (colors == null || colors.length != DEFAULT_COLORS.length) {
-            colors = DEFAULT_COLORS.clone();
+            int[] result = DEFAULT_COLORS.clone();
+            if (colors != null) {
+                System.arraycopy(colors, 0, result, 0, Math.min(colors.length, result.length));
+            }
+            colors = result;
         }
     }
 

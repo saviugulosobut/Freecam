@@ -85,6 +85,8 @@ public final class ConfigScreen extends Screen {
             int i = type.ordinal();
             toggle(type.label(), () -> c.espCategories[i], v -> c.espCategories[i] = v);
         }
+        place(Button.builder(Component.literal("Escolher blocos..."),
+                b -> minecraft.setScreen(new BlockPickerScreen(this))));
         slider("Distância máx.", 8, 256, 8, c.espMaxDistance, v -> c.espMaxDistance = (int) v);
         slider("Atualizar (ticks)", 2, 40, 1, c.scanInterval, v -> c.scanInterval = (int) v);
         slider("Limite", 32, 2048, 32, c.maxContainers, v -> c.maxContainers = (int) v);
@@ -144,7 +146,8 @@ public final class ConfigScreen extends Screen {
     }
 
     private int nextY() {
-        return 50 + slot / 2 * 22;
+        // Comprime o espaçamento em telas baixas para caber 8 linhas.
+        return 50 + slot / 2 * Math.max(20, Math.min(22, (height - 80) / 8));
     }
 
     private Button place(Button.Builder builder) {

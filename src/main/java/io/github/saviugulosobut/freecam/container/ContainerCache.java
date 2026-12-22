@@ -24,6 +24,7 @@ public final class ContainerCache {
     private static final int MAX_RAYCASTS = 128;
 
     private final Map<Long, LevelChunk> chunks = new HashMap<>();
+    private final BlockScanner blocks = new BlockScanner();
     private List<ContainerEntry> entries = List.of();
     private int ticks;
 
@@ -39,6 +40,7 @@ public final class ContainerCache {
 
     public void clear() {
         chunks.clear();
+        blocks.clear();
         entries = List.of();
     }
 
@@ -47,18 +49,28 @@ public final class ContainerCache {
         ClientLevel level = client.level;
         if (level == null || client.player == null || !(config.espEnabled || config.radarEnabled)) {
             entries = List.of();
+            blocks.clear();
             ticks = 0;
             return;
+        }
+        Vec3 eye = client.gameRenderer.getMainCamera().getPosition();
+        int range = Math.max(config.espEnabled ? config.espMaxDistance : 0,
+                config.radarEnabled ? config.radarMaxDistance : 0);
+        double rangeSq = (double) range * range;
+
+        int blockIndex = ContainerType.BLOCK.ordinal();
+        boolean wantsBlocks = (config.espEnabled && config.espCategories[blockIndex])
+                || (config.radarEnabled && config.radarCategories[blockIndex]);
+        if (wantsBlocks) {
+            blocks.tick(level, chunks, config, eye, range);
+        } else {
+            blocks.clear();
         }
         // A primeira varredura acontece logo após ligar; depois, a cada intervalo.
         if (ticks++ % config.scanInterval != 0) {
             return;
         }
         chunks.values().removeIf(chunk -> chunk.getLevel() != level);
-        Vec3 eye = client.gameRenderer.getMainCamera().getPosition();
-        int range = Math.max(config.espEnabled ? config.espMaxDistance : 0,
-                config.radarEnabled ? config.radarMaxDistance : 0);
-        double rangeSq = (double) range * range;
 
         List<ContainerEntry> found = new ArrayList<>();
         for (LevelChunk chunk : chunks.values()) {
@@ -78,9 +90,15 @@ public final class ContainerCache {
                 add(found, ContainerDetector.detect(entity), config);
             }
         }
-        found.sort(Comparator.comparingDouble(e -> e.box().getCenter().distanceToSqr(eye)));
+        Comparator<ContainerEntry> byDistance = Comparator.comparingDouble(e -> e.box().getCenter().distanceToSqr(eye));
+        found.sort(byDistance);
         if (found.size() > config.maxContainers) {
             found.subList(config.maxContainers, found.size()).clear();
+        }
+        // Blocos têm limite próprio, para não esconder os containers.
+        if (wantsBlocks) {
+            found.addAll(blocks.nearest(eye, range, config.maxContainers));
+            found.sort(byDistance);
         }
         if (config.espEnabled && !config.throughWalls) {
             updateVisibility(client, level, eye, found);

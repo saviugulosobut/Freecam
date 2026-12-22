@@ -7,7 +7,8 @@ public enum ContainerType {
     ENDER_CHEST("Baú do End"),
     SHULKER("Shulker Box"),
     BARREL("Barril"),
-    OTHER("Outros");
+    OTHER("Outros"),
+    BLOCK("Bloco");
 
     private final String label;
 
