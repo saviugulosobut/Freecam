@@ -1,0 +1,9 @@
+{
+  "category.freecampro": "Freecam Pro",
+  "key.freecampro.toggle": "Toggle Freecam",
+  "key.freecampro.config": "Open settings",
+  "key.freecampro.esp": "Toggle container ESP",
+  "key.freecampro.radar": "Toggle container radar",
+  "key.freecampro.control_player": "Freecam: control player/camera",
+  "key.freecampro.slow": "Freecam: slow movement"
+}
