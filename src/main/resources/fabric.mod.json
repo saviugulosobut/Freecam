@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "freecampro",
+  "version": "${version}",
+  "name": "Freecam Pro",
+  "description": "Freecam, ESP e radar de containers para Fabric 1.21.1.",
+  "authors": ["saviugulosobut"],
+  "environment": "client",
+  "entrypoints": {
+    "client": ["io.github.saviugulosobut.freecam.FreecamClient"]
+  },
+  "mixins": ["freecampro.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "category.freecampro": "Freecam Pro",
+  "key.freecampro.toggle": "Ativar/desativar Freecam",
+  "key.freecampro.config": "Abrir configurações",
+  "key.freecampro.esp": "Ativar/desativar ESP",
+  "key.freecampro.radar": "Ativar/desativar radar",
+  "key.freecampro.control_player": "Freecam: controlar personagem/câmera",
+  "key.freecampro.slow": "Freecam: movimento lento"
+}
