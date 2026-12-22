@@ -78,6 +78,8 @@ public final class FreecamController {
         client.options.setCameraType(CameraType.FIRST_PERSON);
         previousSmartCull = client.smartCull;
         client.smartCull = false;
+        // Mudar smartCull não recalcula o que já foi descartado; redesenha tudo.
+        client.levelRenderer.allChanged();
         active = true;
         message(client, "Freecam ativado");
     }
@@ -91,6 +93,10 @@ public final class FreecamController {
         velocity = Vec3.ZERO;
         client.options.setCameraType(previousCameraType);
         client.smartCull = previousSmartCull;
+        // Na troca de mundo o próprio jogo já redesenha.
+        if (client.level != null && client.level == level) {
+            client.levelRenderer.allChanged();
+        }
         level = null;
         player = null;
         message(client, "Freecam desativado");
