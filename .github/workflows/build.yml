@@ -24,6 +24,9 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
+      - name: Baixar o ícone
+        run: curl -fsSL -o src/main/resources/assets/freecampro/icon.png https://raw.githubusercontent.com/saviugulosobut/Autototem/5a3c22ff7038d36fac907bb9a2958dbb9271f1c0/src/main/resources/assets/madrugachan/lang/icon.png
+
       - name: Compilar e testar
         run: gradle build --stacktrace --no-daemon
 

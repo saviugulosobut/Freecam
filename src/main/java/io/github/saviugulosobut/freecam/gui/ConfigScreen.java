@@ -7,7 +7,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +28,10 @@ public final class ConfigScreen extends Screen {
     private static final String[] COLOR_NAMES = {
             "Laranja", "Amarelo", "Vermelho", "Roxo", "Rosa", "Verde", "Ciano", "Azul", "Branco"
     };
+    /** Fala tocada ao fechar o menu (assets/freecampro/sounds/madruga.ogg). */
+    private static final SimpleSoundInstance VOICE = SimpleSoundInstance.forUI(
+            SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("freecampro", "madruga")),
+            1.0f, 1.0f);
     private static int tab;
 
     private final Screen parent;
@@ -194,5 +201,8 @@ public final class ConfigScreen extends Screen {
     @Override
     public void onClose() {
         minecraft.setScreen(parent);
+        // Para a fala anterior, para não tocar duas ao mesmo tempo.
+        minecraft.getSoundManager().stop(VOICE);
+        minecraft.getSoundManager().play(VOICE);
     }
 }

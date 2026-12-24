@@ -5,6 +5,7 @@
   "name": "Freecam Pro",
   "description": "Freecam, ESP e radar de containers para Fabric 1.21.1.",
   "authors": ["saviugulosobut"],
+  "icon": "assets/freecampro/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": ["io.github.saviugulosobut.freecam.FreecamClient"]
