@@ -29,23 +29,19 @@ public final class SkinScreen extends Screen {
         int y = 40;
         for (int i = page * perPage; i < Math.min(skins.size(), (page + 1) * perPage); i++) {
             String name = skins.get(i);
-            addRenderableWidget(Button.builder(Component.literal(name.substring(0, name.length() - 4)), b ->
-                    status = SkinChanger.choose(name) ? "Skin aplicada: " + name : "Não deu: precisa ser PNG 64x64")
+            addRenderableWidget(Button.builder(Component.literal(name.substring(0, name.length() - 4)),
+                            b -> SkinChanger.choose(name, text -> status = text))
                     .bounds(width / 2 - 100, y, 200, 20).build());
             y += 22;
         }
         int bottom = height - 50;
-        addRenderableWidget(Button.builder(Component.literal("Skin original"), b -> {
-            SkinChanger.reset();
-            status = "Voltou para a skin original";
-        }).bounds(width / 2 - 154, bottom, 100, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Abrir pasta"),
                 b -> Util.getPlatform().openFile(SkinChanger.folder().toFile()))
-                .bounds(width / 2 - 50, bottom, 100, 20).build());
+                .bounds(width / 2 - 102, bottom, 100, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Próxima página"), b -> {
             page++;
             rebuildWidgets();
-        }).bounds(width / 2 + 54, bottom, 100, 20).build());
+        }).bounds(width / 2 + 2, bottom, 100, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Concluir"), b -> onClose())
                 .bounds(width / 2 - 75, height - 26, 150, 20).build());
     }

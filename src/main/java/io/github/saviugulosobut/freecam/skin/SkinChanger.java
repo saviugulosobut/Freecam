@@ -1,5 +1,8 @@
 package io.github.saviugulosobut.freecam.skin;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
 import io.github.saviugulosobut.freecam.gui.SkinScreen;
 import net.fabricmc.api.ClientModInitializer;
@@ -17,28 +20,36 @@ import net.minecraft.resources.ResourceLocation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-/** Troca a skin do próprio jogador só neste computador, usando PNGs da pasta "skins". */
+/** Envia um PNG da pasta "skins" para a conta do jogador pela API oficial do Minecraft. */
 public final class SkinChanger implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("freecampro");
     private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath("freecampro", "skin_local");
+            ResourceLocation.fromNamespaceAndPath("freecampro", "skin_nova");
+    /** O token da conta só é enviado para este endereço oficial. */
+    private static final String API = "https://api.minecraftservices.com/minecraft/profile";
+    private static final String BACKUP = "minha-skin-antiga.png";
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
     private static PlayerSkin.Model model;
-    private static boolean loaded;
+    private static boolean busy;
 
     public static Path folder() {
         return FabricLoader.getInstance().getGameDir().resolve("skins");
-    }
-
-    private static Path choiceFile() {
-        return folder().resolve("escolhida.txt");
     }
 
     @Override
@@ -67,63 +78,128 @@ public final class SkinChanger implements ClientModInitializer {
         }
     }
 
-    /** Aplica a skin e lembra a escolha; retorna false se o PNG não servir. */
-    public static boolean choose(String name) {
-        if (!apply(name)) {
-            return false;
+    /** Troca a skin da conta em segundo plano; o resultado chega em status, na thread do jogo. */
+    public static void choose(String name, Consumer<String> status) {
+        if (busy) {
+            status.accept("Espere o envio anterior terminar");
+            return;
         }
-        save(name);
-        return true;
-    }
-
-    public static void reset() {
-        model = null;
-        loaded = true;
-        save("");
-    }
-
-    private static void save(String name) {
+        byte[] png;
+        boolean slim;
         try {
-            Files.writeString(choiceFile(), name);
-        } catch (IOException e) {
-            LOGGER.error("Não foi possível salvar a skin escolhida", e);
-        }
-    }
-
-    private static boolean apply(String name) {
-        try (InputStream in = Files.newInputStream(folder().resolve(name))) {
-            NativeImage image = NativeImage.read(in);
-            if (image.getWidth() != 64 || image.getHeight() != 64) {
-                image.close();
-                return false;
+            png = Files.readAllBytes(folder().resolve(name));
+            try (NativeImage image = NativeImage.read(new ByteArrayInputStream(png))) {
+                if (image.getWidth() != 64 || image.getHeight() != 64) {
+                    status.accept("Não deu: precisa ser PNG 64x64");
+                    return;
+                }
+                // Skins de braço fino deixam essa área do braço transparente.
+                slim = (image.getPixelRGBA(54, 20) >>> 24) == 0;
             }
-            // Skins de braço fino deixam essa área do braço transparente.
-            boolean slim = (image.getPixelRGBA(54, 20) >>> 24) == 0;
-            Minecraft.getInstance().getTextureManager().register(TEXTURE, new DynamicTexture(image));
-            model = slim ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE;
-            loaded = true;
-            return true;
         } catch (IOException e) {
             LOGGER.error("Não foi possível ler a skin {}", name, e);
-            return false;
+            status.accept("Não consegui ler o arquivo");
+            return;
+        }
+        Minecraft client = Minecraft.getInstance();
+        String token = client.getUser().getAccessToken();
+        busy = true;
+        status.accept("Enviando...");
+        CompletableFuture.runAsync(() -> {
+            String error = upload(token, png, slim);
+            client.execute(() -> {
+                busy = false;
+                if (error == null) {
+                    preview(png, slim);
+                    status.accept("Skin da conta trocada! Reentre no servidor");
+                } else {
+                    status.accept(error);
+                }
+            });
+        });
+    }
+
+    /** Retorna null se deu certo, ou a mensagem de erro. */
+    private static String upload(String token, byte[] png, boolean slim) {
+        try {
+            HttpResponse<String> profile = HTTP.send(request(API, token).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (profile.statusCode() != 200) {
+                return message(profile.statusCode());
+            }
+            // Sem cópia da skin antiga, não troca.
+            backup(profile.body());
+
+            String boundary = "freecampro" + System.nanoTime();
+            String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n"
+                    + (slim ? "slim" : "classic")
+                    + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\""
+                    + "\r\nContent-Type: image/png\r\n\r\n";
+            String tail = "\r\n--" + boundary + "--\r\n";
+            HttpRequest post = request(API + "/skins", token)
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .POST(HttpRequest.BodyPublishers.ofByteArrays(List.of(
+                            head.getBytes(StandardCharsets.UTF_8), png, tail.getBytes(StandardCharsets.UTF_8))))
+                    .build();
+            int code = HTTP.send(post, HttpResponse.BodyHandlers.discarding()).statusCode();
+            return code == 200 ? null : message(code);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "Envio interrompido";
+        } catch (IOException | RuntimeException e) {
+            LOGGER.error("Falha ao trocar a skin", e);
+            return "Falha de conexão ao trocar a skin";
         }
     }
 
-    /** Devolve a skin escolhida mantendo a capa original, ou a própria original. */
-    public static PlayerSkin replace(PlayerSkin original) {
-        if (!loaded) {
-            loaded = true;
-            try {
-                if (Files.exists(choiceFile())) {
-                    String name = Files.readString(choiceFile()).trim();
-                    if (!name.isEmpty()) {
-                        apply(name);
-                    }
+    private static HttpRequest.Builder request(String url, String token) {
+        return HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(30))
+                .header("Authorization", "Bearer " + token);
+    }
+
+    /** Salva a skin ativa uma única vez, para dar para voltar depois. */
+    private static void backup(String profileJson) throws IOException, InterruptedException {
+        Path file = folder().resolve(BACKUP);
+        JsonObject profile = JsonParser.parseString(profileJson).getAsJsonObject();
+        if (Files.exists(file) || !profile.has("skins")) {
+            return;
+        }
+        for (JsonElement element : profile.getAsJsonArray("skins")) {
+            JsonObject skin = element.getAsJsonObject();
+            if ("ACTIVE".equals(skin.get("state").getAsString())) {
+                HttpResponse<byte[]> image = HTTP.send(
+                        HttpRequest.newBuilder(URI.create(skin.get("url").getAsString())).build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                if (image.statusCode() != 200) {
+                    throw new IOException("Não foi possível copiar a skin atual");
                 }
-            } catch (IOException e) {
-                LOGGER.error("Não foi possível ler a skin escolhida", e);
+                Files.write(file, image.body());
             }
         }
+    }
+
+    private static String message(int code) {
+        return switch (code) {
+            case 401, 403 -> "Conta recusada: precisa ser original, ou reabra o jogo";
+            case 429 -> "Muitas trocas seguidas, espere um pouco";
+            default -> "A Mojang respondeu com erro " + code;
+        };
+    }
+
+    /** Mostra a skin nova na hora, sem precisar reiniciar. */
+    private static void preview(byte[] png, boolean slim) {
+        try {
+            NativeImage image = NativeImage.read(new ByteArrayInputStream(png));
+            Minecraft.getInstance().getTextureManager().register(TEXTURE, new DynamicTexture(image));
+            model = slim ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE;
+        } catch (IOException e) {
+            LOGGER.error("Não foi possível mostrar a skin nova", e);
+        }
+    }
+
+    /** Usa a skin recém-enviada mantendo a capa; antes de qualquer troca, devolve a original. */
+    public static PlayerSkin replace(PlayerSkin original) {
         if (model == null) {
             return original;
         }
