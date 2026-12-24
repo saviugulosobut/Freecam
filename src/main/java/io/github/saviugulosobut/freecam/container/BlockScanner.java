@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,8 +30,10 @@ final class BlockScanner {
     private static final int SECTIONS_PER_TICK = 8;
     private static final int CHUNKS_PER_TICK = 32;
     private static final int MAX_PER_CHUNK = 512;
-    /** Mínimo de blocos desenhados; com limite baixo os mais distantes ficam piscando. */
+    /** Mínimo de caixas desenhadas; com limite baixo as mais distantes ficam piscando. */
     private static final int MIN_BLOCK_LIMIT = 1024;
+    /** Evita uma caixa gigante quando o bloco escolhido é muito comum. */
+    private static final int MAX_VEIN = 64;
 
     private final Map<Long, List<ContainerEntry>> results = new HashMap<>();
     private final ArrayDeque<Long> queue = new ArrayDeque<>();
@@ -80,7 +83,7 @@ final class BlockScanner {
 
     /** Retorna quantas seções precisaram ser percorridas bloco a bloco. */
     private int scan(Level level, LevelChunk chunk, FreecamConfig config, double eyeY) {
-        List<ContainerEntry> found = new ArrayList<>();
+        Map<BlockPos, Block> hits = new LinkedHashMap<>();
         LevelChunkSection[] sections = chunk.getSections();
         // Da altura da câmera para fora, para o limite por chunk não esconder o que está perto.
         int[] order = IntStream.range(0, sections.length)
@@ -90,7 +93,7 @@ final class BlockScanner {
                 .mapToInt(Integer::intValue)
                 .toArray();
         int scanned = 0;
-        for (int n = 0; n < order.length && found.size() < MAX_PER_CHUNK; n++) {
+        for (int n = 0; n < order.length && hits.size() < MAX_PER_CHUNK; n++) {
             int index = order[n];
             LevelChunkSection section = sections[index];
             // A paleta descarta rapidamente seções sem nenhum dos blocos escolhidos.
@@ -99,7 +102,7 @@ final class BlockScanner {
             }
             scanned++;
             int baseY = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(index));
-            for (int i = 0; i < 4096 && found.size() < MAX_PER_CHUNK; i++) {
+            for (int i = 0; i < 4096 && hits.size() < MAX_PER_CHUNK; i++) {
                 int x = i & 15;
                 int z = (i >> 4) & 15;
                 int y = i >> 8;
@@ -110,13 +113,40 @@ final class BlockScanner {
                 BlockPos pos = new BlockPos(chunk.getPos().getMinBlockX() + x, baseY + y,
                         chunk.getPos().getMinBlockZ() + z);
                 if (!alreadyContainer(level, chunk, pos, state, config)) {
-                    found.add(new ContainerEntry(ContainerType.BLOCK, state.getBlock().getName().getString(),
-                            new AABB(pos), true));
+                    hits.put(pos, state.getBlock());
                 }
             }
         }
-        results.put(chunk.getPos().toLong(), found);
+        results.put(chunk.getPos().toLong(), groupVeins(hits));
         return scanned;
+    }
+
+    /** Junta blocos iguais que se tocam (inclusive na diagonal) em uma caixa só. */
+    private static List<ContainerEntry> groupVeins(Map<BlockPos, Block> hits) {
+        List<ContainerEntry> veins = new ArrayList<>();
+        while (!hits.isEmpty()) {
+            BlockPos start = hits.keySet().iterator().next();
+            Block block = hits.remove(start);
+            ArrayDeque<BlockPos> open = new ArrayDeque<>();
+            open.add(start);
+            AABB box = new AABB(start);
+            int count = 1;
+            while (!open.isEmpty() && count < MAX_VEIN) {
+                BlockPos current = open.poll();
+                for (int i = 0; i < 27 && count < MAX_VEIN; i++) {
+                    BlockPos next = current.offset(i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1);
+                    if (hits.get(next) == block) {
+                        hits.remove(next);
+                        open.add(next);
+                        box = box.minmax(new AABB(next));
+                        count++;
+                    }
+                }
+            }
+            String name = block.getName().getString();
+            veins.add(new ContainerEntry(ContainerType.BLOCK, count > 1 ? name + " x" + count : name, box, true));
+        }
+        return veins;
     }
 
     private static boolean alreadyContainer(Level level, LevelChunk chunk, BlockPos pos, BlockState state,
