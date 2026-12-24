@@ -28,7 +28,9 @@ import java.util.stream.IntStream;
 final class BlockScanner {
     private static final int SECTIONS_PER_TICK = 8;
     private static final int CHUNKS_PER_TICK = 32;
-    private static final int MAX_PER_CHUNK = 128;
+    private static final int MAX_PER_CHUNK = 512;
+    /** Mínimo de blocos desenhados; com limite baixo os mais distantes ficam piscando. */
+    private static final int MIN_BLOCK_LIMIT = 1024;
 
     private final Map<Long, List<ContainerEntry>> results = new HashMap<>();
     private final ArrayDeque<Long> queue = new ArrayDeque<>();
@@ -138,7 +140,8 @@ final class BlockScanner {
             }
         }
         list.sort(Comparator.comparingDouble(e -> e.box().getCenter().distanceToSqr(eye)));
-        return list.size() > limit ? list.subList(0, limit) : list;
+        int max = Math.max(limit, MIN_BLOCK_LIMIT);
+        return list.size() > max ? list.subList(0, max) : list;
     }
 
     private static double distanceSq(LevelChunk chunk, Vec3 eye) {
