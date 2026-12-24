@@ -8,7 +8,10 @@
   "icon": "assets/freecampro/icon.png",
   "environment": "client",
   "entrypoints": {
-    "client": ["io.github.saviugulosobut.freecam.FreecamClient"]
+    "client": [
+      "io.github.saviugulosobut.freecam.FreecamClient",
+      "io.github.saviugulosobut.freecam.skin.SkinChanger"
+    ]
   },
   "mixins": ["freecampro.mixins.json"],
   "depends": {
