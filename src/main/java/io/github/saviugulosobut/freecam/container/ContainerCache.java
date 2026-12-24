@@ -5,8 +5,10 @@ import io.github.saviugulosobut.freecam.config.FreecamConfig;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.BlockHitResult;
@@ -16,14 +18,18 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Rastreia chunks carregados e refaz a lista de containers em intervalos (nunca por quadro). */
 public final class ContainerCache {
     private static final int MAX_RAYCASTS = 128;
     /** Mínimo de containers desenhados; com limite baixo os mais distantes somem. */
     private static final int MIN_CONTAINER_LIMIT = 2048;
+    /** Chunks em que um bloco escolhido mudou e que precisam ser varridos de novo. */
+    private static final Set<Long> CHANGED = new HashSet<>();
 
     private final Map<Long, LevelChunk> chunks = new HashMap<>();
     /** Último estado visto de cada chunk; continua valendo depois que ele descarrega. */
@@ -32,6 +38,14 @@ public final class ContainerCache {
     private List<ContainerEntry> entries = List.of();
     private ClientLevel memoryLevel;
     private int ticks;
+
+    public static void blockChanged(long chunkKey, Block before, Block after) {
+        List<String> selected = FreecamClient.config().customBlocks;
+        if (selected.contains(BuiltInRegistries.BLOCK.getKey(before).toString())
+                || selected.contains(BuiltInRegistries.BLOCK.getKey(after).toString())) {
+            CHANGED.add(chunkKey);
+        }
+    }
 
     public void register() {
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
@@ -48,6 +62,7 @@ public final class ContainerCache {
     }
 
     public void clear() {
+        CHANGED.clear();
         chunks.clear();
         memory.clear();
         memoryLevel = null;
@@ -77,6 +92,8 @@ public final class ContainerCache {
         boolean wantsBlocks = (config.espEnabled && config.espCategories[blockIndex])
                 || (config.radarEnabled && config.radarCategories[blockIndex]);
         if (wantsBlocks) {
+            CHANGED.forEach(blocks::chunkLoaded);
+            CHANGED.clear();
             blocks.tick(level, chunks, config, eye, range);
         }
         // A primeira varredura acontece logo após ligar; depois, a cada intervalo.

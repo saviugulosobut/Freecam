@@ -6,6 +6,7 @@
     "CameraMixin",
     "GameRendererMixin",
     "KeyboardInputMixin",
+    "LevelChunkMixin",
     "MinecraftMixin",
     "MouseHandlerMixin"
   ],
