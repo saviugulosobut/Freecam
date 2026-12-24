@@ -22,14 +22,23 @@ import java.util.Map;
 /** Rastreia chunks carregados e refaz a lista de containers em intervalos (nunca por quadro). */
 public final class ContainerCache {
     private static final int MAX_RAYCASTS = 128;
+    /** Mínimo de containers desenhados; com limite baixo os mais distantes somem. */
+    private static final int MIN_CONTAINER_LIMIT = 2048;
 
     private final Map<Long, LevelChunk> chunks = new HashMap<>();
+    /** Último estado visto de cada chunk; continua valendo depois que ele descarrega. */
+    private final Map<Long, List<ContainerEntry>> memory = new HashMap<>();
     private final BlockScanner blocks = new BlockScanner();
     private List<ContainerEntry> entries = List.of();
+    private ClientLevel memoryLevel;
     private int ticks;
 
     public void register() {
-        ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> chunks.put(chunk.getPos().toLong(), chunk));
+        ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
+            long key = chunk.getPos().toLong();
+            chunks.put(key, chunk);
+            blocks.chunkLoaded(key);
+        });
         ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> chunks.remove(chunk.getPos().toLong(), chunk));
     }
 
@@ -40,6 +49,8 @@ public final class ContainerCache {
 
     public void clear() {
         chunks.clear();
+        memory.clear();
+        memoryLevel = null;
         blocks.clear();
         entries = List.of();
     }
@@ -48,10 +59,14 @@ public final class ContainerCache {
         FreecamConfig config = FreecamClient.config();
         ClientLevel level = client.level;
         if (level == null || client.player == null || !(config.espEnabled || config.radarEnabled)) {
+            // A memória fica: desligar e ligar o ESP não apaga o que já foi visto.
             entries = List.of();
-            blocks.clear();
             ticks = 0;
             return;
+        }
+        if (level != memoryLevel) {
+            memory.clear();
+            memoryLevel = level;
         }
         Vec3 eye = client.gameRenderer.getMainCamera().getPosition();
         int range = Math.max(config.espEnabled ? config.espMaxDistance : 0,
@@ -63,28 +78,36 @@ public final class ContainerCache {
                 || (config.radarEnabled && config.radarCategories[blockIndex]);
         if (wantsBlocks) {
             blocks.tick(level, chunks, config, eye, range);
-        } else {
-            blocks.clear();
         }
         // A primeira varredura acontece logo após ligar; depois, a cada intervalo.
         if (ticks++ % config.scanInterval != 0) {
             return;
         }
         chunks.values().removeIf(chunk -> chunk.getLevel() != level);
+        memory.keySet().removeIf(key -> BlockScanner.tooFar(key, eye));
+
+        for (Map.Entry<Long, LevelChunk> loaded : chunks.entrySet()) {
+            List<ContainerEntry> seen = new ArrayList<>();
+            for (BlockEntity blockEntity : loaded.getValue().getBlockEntities().values()) {
+                if (!blockEntity.isRemoved()) {
+                    ContainerEntry entry = ContainerDetector.detect(level, blockEntity);
+                    if (entry != null) {
+                        seen.add(entry);
+                    }
+                }
+            }
+            memory.put(loaded.getKey(), seen);
+        }
 
         List<ContainerEntry> found = new ArrayList<>();
-        for (LevelChunk chunk : chunks.values()) {
-            double dx = Math.max(0, Math.max(chunk.getPos().getMinBlockX() - eye.x, eye.x - chunk.getPos().getMaxBlockX() - 1));
-            double dz = Math.max(0, Math.max(chunk.getPos().getMinBlockZ() - eye.z, eye.z - chunk.getPos().getMaxBlockZ() - 1));
-            if (dx * dx + dz * dz > rangeSq) {
-                continue;
-            }
-            for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
-                if (!blockEntity.isRemoved() && blockEntity.getBlockPos().distToCenterSqr(eye) <= rangeSq) {
-                    add(found, ContainerDetector.detect(level, blockEntity), config);
+        for (List<ContainerEntry> chunkEntries : memory.values()) {
+            for (ContainerEntry entry : chunkEntries) {
+                if (entry.box().getCenter().distanceToSqr(eye) <= rangeSq) {
+                    add(found, entry, config);
                 }
             }
         }
+        // Entidades se movem, então não entram na memória.
         for (Entity entity : level.entitiesForRendering()) {
             if (entity.distanceToSqr(eye) <= rangeSq) {
                 add(found, ContainerDetector.detect(entity), config);
@@ -92,8 +115,9 @@ public final class ContainerCache {
         }
         Comparator<ContainerEntry> byDistance = Comparator.comparingDouble(e -> e.box().getCenter().distanceToSqr(eye));
         found.sort(byDistance);
-        if (found.size() > config.maxContainers) {
-            found.subList(config.maxContainers, found.size()).clear();
+        int limit = Math.max(config.maxContainers, MIN_CONTAINER_LIMIT);
+        if (found.size() > limit) {
+            found.subList(limit, found.size()).clear();
         }
         // Blocos têm limite próprio, para não esconder os containers.
         if (wantsBlocks) {

@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -19,7 +20,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,23 +30,39 @@ import java.util.stream.IntStream;
 
 /** Procura os blocos escolhidos aos poucos, com orçamento por tick para não travar o jogo. */
 final class BlockScanner {
-    private static final int SECTIONS_PER_TICK = 8;
-    private static final int CHUNKS_PER_TICK = 32;
-    private static final int MAX_PER_CHUNK = 512;
+    private static final int SECTIONS_PER_TICK = 64;
+    private static final int CHUNKS_PER_TICK = 128;
+    private static final long NANOS_PER_TICK = 3_000_000L;
+    private static final int MAX_PER_CHUNK = 4096;
     /** Mínimo de caixas desenhadas; com limite baixo as mais distantes ficam piscando. */
-    private static final int MIN_BLOCK_LIMIT = 1024;
+    private static final int MIN_BLOCK_LIMIT = 4096;
     /** Evita uma caixa gigante quando o bloco escolhido é muito comum. */
     private static final int MAX_VEIN = 64;
+    /** Chunks além desta distância são esquecidos, para a memória não crescer sem fim. */
+    private static final double FORGET_DISTANCE = 1024;
 
     private final Map<Long, List<ContainerEntry>> results = new HashMap<>();
     private final ArrayDeque<Long> queue = new ArrayDeque<>();
+    /** Chunks recém-carregados, varridos antes dos outros. */
+    private final Set<Long> fresh = new LinkedHashSet<>();
     private final Set<Block> targets = new HashSet<>();
     private List<String> selected = List.of();
     private Level lastLevel;
 
+    static boolean tooFar(long key, Vec3 eye) {
+        double dx = ChunkPos.getX(key) * 16 + 8 - eye.x;
+        double dz = ChunkPos.getZ(key) * 16 + 8 - eye.z;
+        return dx * dx + dz * dz > FORGET_DISTANCE * FORGET_DISTANCE;
+    }
+
+    void chunkLoaded(long key) {
+        fresh.add(key);
+    }
+
     void clear() {
         results.clear();
         queue.clear();
+        fresh.clear();
         targets.clear();
         selected = List.of();
         lastLevel = null;
@@ -62,23 +81,38 @@ final class BlockScanner {
             }
         }
         if (targets.isEmpty()) {
+            fresh.clear();
             return;
         }
         if (queue.isEmpty()) {
-            results.keySet().retainAll(chunks.keySet());
+            results.keySet().removeIf(key -> tooFar(key, eye));
             chunks.values().stream()
                     .filter(chunk -> distanceSq(chunk, eye) <= range * range)
                     .sorted(Comparator.comparingDouble(chunk -> distanceSq(chunk, eye)))
                     .forEach(chunk -> queue.add(chunk.getPos().toLong()));
         }
+        long deadline = System.nanoTime() + NANOS_PER_TICK;
         int sections = 0;
-        for (int i = 0; i < CHUNKS_PER_TICK && sections < SECTIONS_PER_TICK && !queue.isEmpty(); i++) {
-            long key = queue.poll();
+        for (int i = 0; i < CHUNKS_PER_TICK && sections < SECTIONS_PER_TICK && System.nanoTime() < deadline; i++) {
+            Long key = nextKey();
+            if (key == null) {
+                break;
+            }
             LevelChunk chunk = chunks.get(key);
             if (chunk != null && chunk.getLevel() == level) {
                 sections += scan(level, chunk, config, eye.y);
             }
         }
+    }
+
+    private Long nextKey() {
+        Iterator<Long> iterator = fresh.iterator();
+        if (iterator.hasNext()) {
+            Long key = iterator.next();
+            iterator.remove();
+            return key;
+        }
+        return queue.poll();
     }
 
     /** Retorna quantas seções precisaram ser percorridas bloco a bloco. */
