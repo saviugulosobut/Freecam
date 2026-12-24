@@ -22,7 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class ContainerEspRenderer {
-    private static final int MAX_LABELS = 40;
+    private static final int MAX_LABELS = 100;
+    /** Só os alvos mais próximos ganham linha, para não cobrir a tela. */
+    private static final int MAX_TRACERS = 100;
     /** Pares de cantos (bits: 1 = x máx, 2 = y máx, 4 = z máx). */
     private static final int[][] EDGES = {
             {0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}
@@ -67,6 +69,9 @@ public final class ContainerEspRenderer {
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
 
         BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        // Ponto logo à frente da câmera: é onde fica a mira, de onde saem as linhas.
+        Vec3 crosshair = new Vec3(context.camera().getLookVector()).scale(0.5);
+        int tracers = 0;
         Vec3[] corners = new Vec3[8];
         for (ContainerEntry entry : entries) {
             if (!shown(entry, config, camera)) {
@@ -89,6 +94,10 @@ public final class ContainerEspRenderer {
             int line = argb(rgb, config.lineOpacity);
             for (int[] edge : EDGES) {
                 edge(buffer, corners[edge[0]], corners[edge[1]], pixel * config.lineThickness * 0.5, line);
+            }
+            if (config.tracers && tracers < MAX_TRACERS) {
+                edge(buffer, crosshair, b.getCenter(), pixel * 0.5, line);
+                tracers++;
             }
         }
         MeshData mesh = buffer.build();

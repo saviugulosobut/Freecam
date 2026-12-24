@@ -37,6 +37,8 @@ public final class FreecamConfig {
     /** IDs dos blocos escolhidos pelo jogador, ex.: "minecraft:diamond_ore". */
     public List<String> customBlocks = new ArrayList<>();
     public boolean throughWalls = true;
+    /** Linhas da mira até os alvos. */
+    public boolean tracers = true;
     public int espMaxDistance = 96;
     public int scanInterval = 10;
     public int maxContainers = 512;

@@ -81,6 +81,7 @@ public final class ConfigScreen extends Screen {
     private void espTab(FreecamConfig c) {
         toggle("ESP", () -> c.espEnabled, v -> c.espEnabled = v);
         toggle("Através de paredes", () -> c.throughWalls, v -> c.throughWalls = v);
+        toggle("Linhas até alvos", () -> c.tracers, v -> c.tracers = v);
         for (ContainerType type : ContainerType.values()) {
             int i = type.ordinal();
             toggle(type.label(), () -> c.espCategories[i], v -> c.espCategories[i] = v);
